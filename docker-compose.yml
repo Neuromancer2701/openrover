@@ -1,0 +1,76 @@
+services:
+  # ──────────────────────────────────────────────────
+  # KR260 Motor Control Node
+  # Run on the AMD Kria KR260 board
+  # ──────────────────────────────────────────────────
+  kria-motor:
+    build:
+      context: .
+      dockerfile: openrover-docker/Dockerfile.kria
+    container_name: openrover-kria
+    profiles: ["kria"]
+    network_mode: host
+    privileged: true
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID}
+      - RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION}
+      - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+    devices:
+      - ${VESC_LEFT_PORT}:${VESC_LEFT_PORT}
+      - ${VESC_RIGHT_PORT}:${VESC_RIGHT_PORT}
+    volumes:
+      - ./openrover-docker/cyclonedds.xml:/etc/cyclonedds.xml:ro
+    command: >
+      bash -c "source /opt/ros/jazzy/setup.bash &&
+               source /ros2_ws/install/setup.bash &&
+               ros2 launch vesc_diff_drive vesc_diff_drive.launch.py"
+    restart: unless-stopped
+
+  # ──────────────────────────────────────────────────
+  # Jetson Orin Perception & Navigation Node
+  # Run on the NVIDIA Jetson Orin board
+  # ──────────────────────────────────────────────────
+  jetson-perception:
+    build:
+      context: .
+      dockerfile: openrover-docker/Dockerfile.jetson
+    container_name: openrover-jetson
+    profiles: ["jetson"]
+    network_mode: host
+    runtime: nvidia
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID}
+      - RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION}
+      - CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    volumes:
+      - ./openrover-docker/cyclonedds.xml:/etc/cyclonedds.xml:ro
+    # Default: interactive shell. Override with specific launch in production.
+    command: bash
+    stdin_open: true
+    tty: true
+    restart: unless-stopped
+
+  # ──────────────────────────────────────────────────
+  # Gazebo Simulation (Dev PC)
+  # Run on any x86_64 or arm64 machine with a display
+  # ──────────────────────────────────────────────────
+  sim:
+    build:
+      context: .
+      dockerfile: openrover-docker/Dockerfile.sim
+    container_name: openrover-sim
+    profiles: ["sim"]
+    network_mode: host
+    environment:
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID}
+      - DISPLAY=${DISPLAY}
+    volumes:
+      - /tmp/.X11-unix:/tmp/.X11-unix:ro
+    command: >
+      bash -c "source /opt/ros/jazzy/setup.bash &&
+               source /ros2_ws/install/setup.bash &&
+               ros2 launch open_rover_sim sim.launch.py"
+    stdin_open: true
+    tty: true

@@ -1,0 +1,15 @@
+# Development overrides — bind-mount source for live editing without rebuild
+services:
+  kria-motor:
+    volumes:
+      - ./vesc_ros2_control_diff:/ros2_ws/src/vesc_ros2_control_diff
+      - ./openrover-urdf/src/open_rover_model:/ros2_ws/src/open_rover_model
+      - ./openrover-docker/cyclonedds.xml:/etc/cyclonedds.xml:ro
+    # In dev mode, drop to shell instead of auto-launching
+    command: bash
+    stdin_open: true
+    tty: true
+
+  jetson-perception:
+    volumes:
+      - ./openrover-docker/cyclonedds.xml:/etc/cyclonedds.xml:ro
