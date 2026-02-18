@@ -156,6 +156,93 @@ All notable changes to the OpenRover project, organized by implementation phase.
 
 ---
 
+## Phases 1-3 Audit Remediation
+
+**Date:** 2026-02-17
+**Status:** Complete
+
+### Docker Fixes
+
+#### Fixed COPY paths escaping build context
+- **Files:** `Dockerfile.kria` (lines 45-46), `Dockerfile.sim` (lines 36-37)
+- **Problem:** `COPY ../` prefix escapes the Docker build context (set to repo root in `docker-compose.yml`), causing build failure.
+- **Fix:** Removed `../` prefix — paths are now relative to repo root (e.g., `COPY vesc_ros2_control_diff` instead of `COPY ../vesc_ros2_control_diff`).
+
+#### Fixed vesc_driver repo URL and pinned commit
+- **File:** `Dockerfile.kria` (line 34)
+- **Problem:** Referenced non-existent `ros-drivers/vesc` repository. Also unpinned — builds could break from upstream changes.
+- **Fix:** Changed to `f1tenth/vesc` (correct repo) and pinned to commit `153998d` on the `ros2` branch.
+
+#### Fixed CycloneDDS env var syntax
+- **File:** `cyclonedds.xml` (lines 14-15)
+- **Problem:** Used `${VAR:-default}` bash-style fallback syntax, which CycloneDDS XML parser does not support.
+- **Fix:** Changed to plain `${KRIA_IP}` / `${JETSON_IP}`. Default values are set in `.env` file.
+
+#### Added IP env vars to Docker Compose
+- **File:** `docker-compose.yml`
+- **Problem:** `KRIA_IP` and `JETSON_IP` were not passed to containers, so CycloneDDS peer discovery would use empty strings.
+- **Fix:** Added both vars to `kria-motor` and `jetson-perception` environment blocks.
+
+#### Created .dockerignore
+- **File:** `.dockerignore`
+- **What:** Excludes `.git`, `build/`, `install/`, `log/`, `__pycache__`, `docs/` from Docker build context for faster builds and smaller layers.
+
+### RViz Configuration
+
+#### Rewrote robot.rviz to match xacro link names
+- **File:** `openrover-urdf/.../config/robot.rviz`
+- **Problem:** Referenced pre-Phase-2 link names (`back_left_leg`, `sheet_metal_box`, `pivot_section`, etc.) that no longer exist in the consolidated xacro. Wheel links were missing `_link` suffix.
+- **Fix:** Updated Links section to match actual xacro output: `base_link`, `main_frame`, `front_rocker_link`, `*_wheel_link`. Fixed Frame changed from `main_frame` to `base_link`.
+
+### Launch File Fixes
+
+#### Removed xterm prefix from teleop node
+- **File:** `open_rover_bringup/launch/open_rover.launch.py`
+- **Problem:** `prefix='xterm -e'` fails in Docker/headless environments where xterm is not available.
+- **Fix:** Removed prefix. teleop_twist_keyboard reads stdin directly.
+
+#### Removed dead use_camera launch argument from sim
+- **File:** `open_rover_sim/launch/sim.launch.py`
+- **Problem:** `DeclareLaunchArgument('use_camera')` was declared but never used — xacro is processed at Python parse time, not launch time, so `LaunchConfiguration` values can't be passed to `xacro.process_file()`.
+- **Fix:** Removed the argument and added explanatory comment.
+
+#### Bumped spawn height to avoid ground clipping
+- **File:** `open_rover_sim/launch/sim.launch.py`
+- **Problem:** Spawn Z=0.6m gave ~3mm clearance, causing ground plane clipping on spawn.
+- **Fix:** Changed to Z=0.7m for safe clearance during drop-in.
+
+### Gazebo Bridge
+
+#### Fixed sensor topic paths to match Gazebo Harmonic convention
+- **File:** `open_rover_sim/config/gz_bridge.yaml`
+- **Problem:** Sensor topics used short placeholder paths (`/depth_camera`, `/rgb_camera`, `/imu`) that don't match Gazebo Harmonic's auto-generated topic paths.
+- **Fix:** Updated to full paths: `/world/outdoor/model/open_rover/link/<link>/sensor/<sensor>/<type>`. Added header comment noting `gz topic -l` for runtime verification.
+
+### VESC Port Configurability
+
+#### Refactored vesc_diff_drive.launch.py with OpaqueFunction
+- **File:** `vesc_diff_drive/launch/vesc_diff_drive.launch.py`
+- **Problem:** `xacro.process_file()` ran at Python parse time, before `LaunchConfiguration` values were resolved. VESC serial ports could not be overridden at launch time.
+- **Fix:** Wrapped all node creation in `OpaqueFunction(_launch_setup)` which defers execution to launch time. Added `vesc_left_port` and `vesc_right_port` launch arguments.
+
+### Testing
+
+#### Added xacro validation tests
+- **File:** `openrover-urdf/.../test/test_xacro.py`
+- **What:** 15 pytest tests covering all xacro flag combinations:
+  - Base config: 7 links, no ros2_control/gazebo/camera blocks
+  - ros2_control: 2 VESC hardware interfaces, velocity command interfaces, custom port passthrough
+  - Camera: 4 additional links (mount, body, optical frame, IMU)
+  - Simulation: DiffDrive + JointStatePublisher plugins, 3 sensors, Gazebo materials
+  - Link name consistency: exact 7-link set verification
+
+### Xacro Annotations
+
+- Added TODO comments for placeholder inertia values (main_frame 1.0/1.0/1.0, rocker 0.1/0.1/0.1) pending CAD measurements
+- Added TODO comment on `wheel_joint_z = -0.45275` pending physical robot verification
+
+---
+
 ## Phase 4: Perception Stack (Zed X + EKF)
 **Status:** Not started
 

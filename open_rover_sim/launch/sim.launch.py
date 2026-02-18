@@ -6,7 +6,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
 from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription
 from launch.launch_description_sources import PythonLaunchDescriptionSource
-from launch.substitutions import LaunchConfiguration, PathJoinSubstitution
+from launch.substitutions import LaunchConfiguration
 from launch_ros.actions import Node
 import xacro
 
@@ -18,10 +18,9 @@ def generate_launch_description():
     ros_gz_sim_pkg = get_package_share_directory('ros_gz_sim')
 
     # Launch arguments
-    use_camera_arg = DeclareLaunchArgument(
-        'use_camera', default_value='true',
-        description='Include Zed X camera in simulation')
-
+    # Note: use_camera is not a launch argument because xacro is processed at
+    # Python parse time (not launch time), so LaunchConfiguration values cannot
+    # be passed to xacro.process_file(). Camera is always included in sim.
     world_arg = DeclareLaunchArgument(
         'world', default_value=os.path.join(sim_pkg, 'worlds', 'outdoor.sdf'),
         description='Path to Gazebo world file')
@@ -54,7 +53,7 @@ def generate_launch_description():
         arguments=[
             '-name', 'open_rover',
             '-topic', 'robot_description',
-            '-x', '0', '-y', '0', '-z', '0.6',
+            '-x', '0', '-y', '0', '-z', '0.7',
         ],
         output='screen',
     )
@@ -77,7 +76,6 @@ def generate_launch_description():
     )
 
     return LaunchDescription([
-        use_camera_arg,
         world_arg,
         gz_sim,
         robot_state_pub,

@@ -1,8 +1,11 @@
 # ros_gz_bridge configuration
 # Maps Gazebo Harmonic topics to ROS 2 topics
 #
-# Gazebo DiffDrive plugin publishes on /model/open_rover/<topic>
-# by default, so we remap to standard ROS 2 names.
+# DiffDrive plugin publishes on /model/open_rover/<topic> by default.
+# Sensor topics follow Gazebo Harmonic convention:
+#   /world/<world>/model/<model>/link/<link>/sensor/<sensor>/<type>
+#
+# Verify at runtime with: gz topic -l
 
 - ros_topic_name: "cmd_vel"
   gz_topic_name: "/model/open_rover/cmd_vel"
@@ -37,19 +40,19 @@
 
 # Simulated camera topics (only active when use_camera=true in xacro)
 - ros_topic_name: "zed/depth/depth_registered"
-  gz_topic_name: "/depth_camera"
+  gz_topic_name: "/world/outdoor/model/open_rover/link/zed_camera_link/sensor/zed_depth_camera/depth_image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
   direction: GZ_TO_ROS
 
 - ros_topic_name: "zed/rgb/image_rect_color"
-  gz_topic_name: "/rgb_camera"
+  gz_topic_name: "/world/outdoor/model/open_rover/link/zed_camera_link/sensor/zed_rgb_camera/image"
   ros_type_name: "sensor_msgs/msg/Image"
   gz_type_name: "gz.msgs.Image"
   direction: GZ_TO_ROS
 
 - ros_topic_name: "zed/imu/data"
-  gz_topic_name: "/imu"
+  gz_topic_name: "/world/outdoor/model/open_rover/link/zed_imu_link/sensor/zed_imu/imu"
   ros_type_name: "sensor_msgs/msg/Imu"
   gz_type_name: "gz.msgs.IMU"
   direction: GZ_TO_ROS
