@@ -1,0 +1,63 @@
+# Jetson Orin Perception & Navigation Node
+# Runs: Zed X camera, RTAB-Map SLAM, Nav2, robot_localization
+#
+# Base image: dustynv L4T containers with ROS 2 Jazzy
+# See: https://github.com/dusty-nv/jetson-containers
+# Adjust the base image tag to match your JetPack/L4T version.
+FROM dustynv/ros:jazzy-ros-base-l4t-r36.4.0
+
+ARG ROS_DISTRO=jazzy
+ENV DEBIAN_FRONTEND=noninteractive
+ENV SHELL=/bin/bash
+
+# Install build tools
+RUN apt-get update && apt-get install -y \
+    git \
+    python3-pip \
+    ros-dev-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install rosdep
+RUN pip install -U rosdep --break-system-packages
+RUN rosdep init || true
+RUN rosdep update
+
+# Install ROS 2 binary dependencies available for Jazzy
+# Note: Some packages may need to be built from source on L4T.
+# Adjust based on what's available in the dustynv base image.
+RUN apt-get update && apt-get install -y \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    ros-${ROS_DISTRO}-robot-localization \
+    ros-${ROS_DISTRO}-teleop-twist-keyboard \
+    || true && rm -rf /var/lib/apt/lists/*
+
+# Zed SDK is expected to be in the base L4T image or installed separately.
+# If not present, uncomment and adjust:
+# RUN apt-get update && apt-get install -y zed-sdk && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /ros2_ws
+RUN mkdir -p src
+
+# Clone perception dependencies (build from source for Jazzy on L4T)
+RUN git clone https://github.com/stereolabs/zed-ros2-wrapper.git -b master src/zed-ros2-wrapper
+RUN git clone https://github.com/introlab/rtabmap_ros.git -b ros2 src/rtabmap_ros
+RUN git clone https://github.com/introlab/rtabmap.git -b master src/rtabmap
+
+# Install dependencies
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    rosdep install --from-paths src --ignore-src -r -y || true
+
+# Build perception stack
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    colcon build --symlink-install --cmake-args -DCMAKE_BUILD_TYPE=Release
+
+# DDS config
+COPY openrover-docker/cyclonedds.xml /etc/cyclonedds.xml
+ENV CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+# Source workspace on shell entry
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> ~/.bashrc && \
+    echo "source /ros2_ws/install/setup.bash" >> ~/.bashrc
+
+CMD ["bash"]

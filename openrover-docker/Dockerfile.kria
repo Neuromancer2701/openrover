@@ -1,0 +1,68 @@
+# KR260 Motor Control Node
+# Runs: vesc_driver, ros2_control, diff_drive_controller
+FROM ros:jazzy-ros-base
+
+ARG ROS_DISTRO=jazzy
+ENV DEBIAN_FRONTEND=noninteractive
+ENV SHELL=/bin/bash
+
+# Install build tools
+RUN apt-get update && apt-get install -y \
+    git \
+    python3-pip \
+    ros-dev-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install rosdep
+RUN pip install -U rosdep --break-system-packages
+RUN rosdep init || true
+RUN rosdep update
+
+# Install ROS 2 binary dependencies
+RUN apt-get update && apt-get install -y \
+    ros-${ROS_DISTRO}-ros2-control \
+    ros-${ROS_DISTRO}-ros2-controllers \
+    ros-${ROS_DISTRO}-rmw-cyclonedds-cpp \
+    ros-${ROS_DISTRO}-xacro \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create workspace
+WORKDIR /ros2_ws
+RUN mkdir -p src
+
+# Clone vesc_driver (not available as Jazzy binary)
+# Pinned to known-good commit on ros2 branch for reproducible builds
+RUN git clone https://github.com/f1tenth/vesc.git -b ros2 src/vesc && \
+    cd src/vesc && git checkout 153998df8545fe1781b975df88e411b4e71d4bfe
+
+# Install dependencies for vesc
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    rosdep install --from-paths src --ignore-src -r -y
+
+# Build vesc_driver
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    colcon build --packages-up-to vesc_driver --symlink-install
+
+# Copy in the openrover motor control packages
+COPY vesc_ros2_control_diff src/vesc_ros2_control_diff
+COPY openrover-urdf/src/open_rover_model src/open_rover_model
+
+# Install dependencies and build openrover packages
+# open_rover_model must be built first (provides xacro used by vesc_diff_drive)
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    . install/setup.bash && \
+    rosdep install --from-paths src/vesc_ros2_control_diff src/open_rover_model --ignore-src -r -y && \
+    colcon build --packages-select open_rover_model --symlink-install && \
+    . install/setup.bash && \
+    colcon build --packages-select vesc_diff_drive open_rover_bringup --symlink-install
+
+# DDS config
+COPY openrover-docker/cyclonedds.xml /etc/cyclonedds.xml
+ENV CYCLONEDDS_URI=file:///etc/cyclonedds.xml
+ENV RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+
+# Source workspace on shell entry
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> ~/.bashrc && \
+    echo "source /ros2_ws/install/setup.bash" >> ~/.bashrc
+
+CMD ["bash"]

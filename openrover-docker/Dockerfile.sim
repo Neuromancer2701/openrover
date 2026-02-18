@@ -1,0 +1,50 @@
+# Gazebo Harmonic Simulation
+# Runs: Gazebo gz-sim, ros_gz_bridge, robot_state_publisher
+FROM ros:jazzy-ros-base
+
+ARG ROS_DISTRO=jazzy
+ENV DEBIAN_FRONTEND=noninteractive
+ENV SHELL=/bin/bash
+
+# Install build tools
+RUN apt-get update && apt-get install -y \
+    git \
+    python3-pip \
+    ros-dev-tools \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install rosdep
+RUN pip install -U rosdep --break-system-packages
+RUN rosdep init || true
+RUN rosdep update
+
+# Install ROS 2 binary dependencies
+RUN apt-get update && apt-get install -y \
+    ros-${ROS_DISTRO}-xacro \
+    ros-${ROS_DISTRO}-robot-state-publisher \
+    ros-${ROS_DISTRO}-ros-gz-sim \
+    ros-${ROS_DISTRO}-ros-gz-bridge \
+    ros-${ROS_DISTRO}-ros-gz-image \
+    ros-${ROS_DISTRO}-teleop-twist-keyboard \
+    && rm -rf /var/lib/apt/lists/*
+
+# Create workspace
+WORKDIR /ros2_ws
+RUN mkdir -p src
+
+# Copy openrover packages
+COPY openrover-urdf/src/open_rover_model src/open_rover_model
+COPY open_rover_sim src/open_rover_sim
+
+# Install dependencies and build
+RUN . /opt/ros/${ROS_DISTRO}/setup.bash && \
+    rosdep install --from-paths src --ignore-src -r -y && \
+    colcon build --packages-select open_rover_model --symlink-install && \
+    . install/setup.bash && \
+    colcon build --packages-select open_rover_sim --symlink-install
+
+# Source workspace on shell entry
+RUN echo "source /opt/ros/${ROS_DISTRO}/setup.bash" >> ~/.bashrc && \
+    echo "source /ros2_ws/install/setup.bash" >> ~/.bashrc
+
+CMD ["bash"]

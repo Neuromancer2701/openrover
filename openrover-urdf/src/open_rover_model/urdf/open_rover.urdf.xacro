@@ -1,0 +1,588 @@
+<?xml version="1.0"?>
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro" name="open_rover">
+
+  <!-- ============================================================
+       XACRO ARGUMENTS
+       ============================================================ -->
+  <xacro:arg name="use_ros2_control" default="false"/>
+  <xacro:arg name="use_camera" default="false"/>
+  <xacro:arg name="use_sim" default="false"/>
+
+  <!-- VESC serial ports (only used when use_ros2_control=true) -->
+  <xacro:arg name="vesc_left_port" default="/dev/ttyACM0"/>
+  <xacro:arg name="vesc_right_port" default="/dev/ttyACM1"/>
+
+  <!-- ============================================================
+       CONSTANTS
+       ============================================================
+    - tube_size: 38.5mm (0.0385m)
+    - half_tube: 19.25mm (0.01925m)
+    - side_length: 760mm (0.760m)
+    - half_side_length: 380mm (0.380m)
+    - cross_length_inner: 760mm (0.760m)
+    - frame_inner_x_gap: 760 - 38.5 = 721.5mm (0.7215m)
+    - frame_inner_x_edge: 721.5 / 2 = 360.75mm (0.36075m)
+    - side_rail_center_y: (760/2) + (38.5/2) = 380 + 19.25 = 399.25mm (0.39925m)
+    - cross_member_center_x: 380 - 19.25 = 360.75mm (0.36075m)
+    - leg_length: 500mm (0.500m)
+    - half_leg: 250mm (0.250m)
+    - sheet_thickness: 2mm (0.002m)
+    - sheet_depth: 100mm (0.100m)
+  -->
+
+  <xacro:property name="tube_size" value="0.0385"/>
+  <xacro:property name="half_tube" value="0.01925"/>
+  <xacro:property name="side_length" value="0.760"/>
+  <xacro:property name="half_side" value="0.380"/>
+  <xacro:property name="side_rail_y" value="0.39925"/>
+  <xacro:property name="cross_x" value="0.36075"/>
+  <xacro:property name="leg_length" value="0.500"/>
+  <xacro:property name="half_leg" value="0.250"/>
+  <xacro:property name="leg_center_z" value="-0.23075"/>
+  <xacro:property name="wheel_radius" value="0.15"/>
+  <xacro:property name="wheel_width" value="0.11"/>
+  <xacro:property name="wheel_y_offset" value="0.07925"/>
+  <!-- TODO: Verify wheel_joint_z against physical robot measurement -->
+  <xacro:property name="wheel_joint_z" value="-0.45275"/>
+  <xacro:property name="spindle_y_offset" value="0.00075"/>
+  <xacro:property name="rocker_x_offset" value="0.0385"/>
+
+  <!-- ============================================================
+       MATERIALS
+       ============================================================ -->
+  <material name="steel_gray">
+    <color rgba="0.6 0.6 0.6 1.0"/>
+  </material>
+
+  <material name="rocker_blue">
+    <color rgba="0.2 0.4 0.8 1.0"/>
+  </material>
+
+  <material name="sheet_metal_gray">
+    <color rgba="0.8 0.8 0.8 1.0"/>
+  </material>
+
+  <material name="wheel_black">
+    <color rgba="0.1 0.1 0.1 1.0"/>
+  </material>
+
+  <material name="camera_dark_gray">
+    <color rgba="0.2 0.2 0.2 1.0"/>
+  </material>
+
+  <!-- ============================================================
+       WHEEL MACRO
+       ============================================================ -->
+  <xacro:macro name="wheel" params="name parent x y z y_sign">
+    <link name="${name}_link">
+      <inertial>
+        <origin xyz="0 ${y_sign * wheel_y_offset} 0" rpy="1.5708 0 0"/>
+        <mass value="2.0"/>
+        <inertia ixx="0.01327" ixy="0.0" ixz="0.0" iyy="0.0225" iyz="0.0" izz="0.01327"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 ${y_sign * wheel_y_offset} 0" rpy="1.5708 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+        <material name="wheel_black"/>
+      </visual>
+      <visual>
+        <!-- Spindle -->
+        <origin xyz="0 ${y_sign * -spindle_y_offset} 0" rpy="1.5708 0 0"/>
+        <geometry>
+          <cylinder radius="0.008" length="0.05"/>
+        </geometry>
+        <material name="steel_gray"/>
+      </visual>
+      <collision>
+        <origin xyz="0 ${y_sign * wheel_y_offset} 0" rpy="1.5708 0 0"/>
+        <geometry>
+          <cylinder radius="${wheel_radius}" length="${wheel_width}"/>
+        </geometry>
+      </collision>
+    </link>
+
+    <joint name="${name}_joint" type="continuous">
+      <parent link="${parent}"/>
+      <child link="${name}_link"/>
+      <origin xyz="${x} ${y} ${z}" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+  </xacro:macro>
+
+  <!-- ============================================================
+       BASE LINK
+       Root link at the geometric center of the main horizontal frame.
+       X is forward, Y is left, Z is up.
+       ============================================================ -->
+  <link name="base_link"/>
+
+  <!-- ============================================================
+       MAIN FRAME LINK
+       6-piece welded frame + sheet metal box.
+       ============================================================ -->
+  <link name="main_frame">
+    <inertial>
+      <origin xyz="0 0 0" rpy="0 0 0"/>
+      <mass value="15.0"/>
+      <!-- TODO: Placeholder inertia — replace with values from CAD model -->
+      <inertia ixx="1.0" ixy="0.0" ixz="0.0" iyy="1.0" iyz="0.0" izz="1.0"/>
+    </inertial>
+
+    <!-- Piece 1: Left Side Rail -->
+    <visual>
+      <origin xyz="0 ${side_rail_y} 0" rpy="0 0 0"/>
+      <geometry><box size="${side_length} ${tube_size} ${tube_size}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 ${side_rail_y} 0" rpy="0 0 0"/>
+      <geometry><box size="${side_length} ${tube_size} ${tube_size}"/></geometry>
+    </collision>
+
+    <!-- Piece 2: Right Side Rail -->
+    <visual>
+      <origin xyz="0 ${-side_rail_y} 0" rpy="0 0 0"/>
+      <geometry><box size="${side_length} ${tube_size} ${tube_size}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 ${-side_rail_y} 0" rpy="0 0 0"/>
+      <geometry><box size="${side_length} ${tube_size} ${tube_size}"/></geometry>
+    </collision>
+
+    <!-- Piece 3: Front Cross-Member -->
+    <visual>
+      <origin xyz="${cross_x} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="${cross_x} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+    </collision>
+
+    <!-- Piece 4: Back Cross-Member -->
+    <visual>
+      <origin xyz="${-cross_x} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="${-cross_x} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+    </collision>
+
+    <!-- Piece 5: Left Back Leg -->
+    <visual>
+      <origin xyz="${-cross_x} ${side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="${-cross_x} ${side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+    </collision>
+
+    <!-- Piece 6: Right Back Leg -->
+    <visual>
+      <origin xyz="${-cross_x} ${-side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+      <material name="steel_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="${-cross_x} ${-side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+    </collision>
+
+    <!-- Sheet Metal Box -->
+    <!-- Piece 7: Box Bottom -->
+    <visual>
+      <origin xyz="0 0 -0.11825" rpy="0 0 0"/>
+      <geometry><box size="0.7215 ${side_length} 0.002"/></geometry>
+      <material name="sheet_metal_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0 -0.11825" rpy="0 0 0"/>
+      <geometry><box size="0.7215 ${side_length} 0.002"/></geometry>
+    </collision>
+
+    <!-- Piece 8: Box Front Wall -->
+    <visual>
+      <origin xyz="0.3405 0 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.002 ${side_length} 0.100"/></geometry>
+      <material name="sheet_metal_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0.3405 0 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.002 ${side_length} 0.100"/></geometry>
+    </collision>
+
+    <!-- Piece 9: Box Back Wall -->
+    <visual>
+      <origin xyz="-0.3405 0 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.002 ${side_length} 0.100"/></geometry>
+      <material name="sheet_metal_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="-0.3405 0 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.002 ${side_length} 0.100"/></geometry>
+    </collision>
+
+    <!-- Piece 10: Box Left Wall -->
+    <visual>
+      <origin xyz="0 0.379 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.7175 0.002 0.100"/></geometry>
+      <material name="sheet_metal_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 0.379 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.7175 0.002 0.100"/></geometry>
+    </collision>
+
+    <!-- Piece 11: Box Right Wall -->
+    <visual>
+      <origin xyz="0 -0.379 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.7175 0.002 0.100"/></geometry>
+      <material name="sheet_metal_gray"/>
+    </visual>
+    <collision>
+      <origin xyz="0 -0.379 -0.06925" rpy="0 0 0"/>
+      <geometry><box size="0.7175 0.002 0.100"/></geometry>
+    </collision>
+  </link>
+
+  <joint name="main_frame_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="main_frame"/>
+    <origin xyz="0 0 0" rpy="0 0 0"/>
+  </joint>
+
+  <!-- ============================================================
+       FRONT ROCKER ASSEMBLY
+       3-piece welded assembly (pivot bar + 2 legs).
+       Origin is at the pivot bolt on the front cross-member.
+       ============================================================ -->
+  <link name="front_rocker_link">
+    <inertial>
+      <origin xyz="${rocker_x_offset} 0 -0.15" rpy="0 0 0"/>
+      <mass value="5.0"/>
+      <!-- TODO: Placeholder inertia — replace with values from CAD model -->
+      <inertia ixx="0.1" ixy="0.0" ixz="0.0" iyy="0.1" iyz="0.0" izz="0.1"/>
+    </inertial>
+
+    <!-- Horizontal Pivot Bar -->
+    <visual>
+      <origin xyz="${rocker_x_offset} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+      <material name="rocker_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="${rocker_x_offset} 0 0" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${side_length} ${tube_size}"/></geometry>
+    </collision>
+
+    <!-- Left Rocker Leg -->
+    <visual>
+      <origin xyz="${rocker_x_offset} ${side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+      <material name="rocker_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="${rocker_x_offset} ${side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+    </collision>
+
+    <!-- Right Rocker Leg -->
+    <visual>
+      <origin xyz="${rocker_x_offset} ${-side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+      <material name="rocker_blue"/>
+    </visual>
+    <collision>
+      <origin xyz="${rocker_x_offset} ${-side_rail_y} ${leg_center_z}" rpy="0 0 0"/>
+      <geometry><box size="${tube_size} ${tube_size} ${leg_length}"/></geometry>
+    </collision>
+  </link>
+
+  <joint name="front_rocker_joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="front_rocker_link"/>
+    <origin xyz="${cross_x} 0 0" rpy="0 0 0"/>
+    <axis xyz="1 0 0"/>
+    <limit lower="-0.5236" upper="0.5236" effort="100.0" velocity="1.0"/>
+  </joint>
+
+  <!-- ============================================================
+       WHEELS
+       ============================================================ -->
+
+  <!-- Back wheels (driven, on main_frame) -->
+  <xacro:wheel name="back_left_wheel"  parent="main_frame"       x="${-cross_x}" y="${side_rail_y}"  z="${wheel_joint_z}" y_sign="1"/>
+  <xacro:wheel name="back_right_wheel" parent="main_frame"       x="${-cross_x}" y="${-side_rail_y}" z="${wheel_joint_z}" y_sign="-1"/>
+
+  <!-- Front wheels (passive, on rocker) -->
+  <xacro:wheel name="front_left_wheel"  parent="front_rocker_link" x="${rocker_x_offset}" y="${side_rail_y}"  z="${wheel_joint_z}" y_sign="1"/>
+  <xacro:wheel name="front_right_wheel" parent="front_rocker_link" x="${rocker_x_offset}" y="${-side_rail_y}" z="${wheel_joint_z}" y_sign="-1"/>
+
+  <!-- ============================================================
+       ros2_control HARDWARE INTERFACES (conditional)
+       ============================================================ -->
+  <xacro:if value="$(arg use_ros2_control)">
+    <ros2_control name="VescLeftHardwareInterface" type="system">
+      <hardware>
+        <plugin>vesc_driver/VescHardwareInterface</plugin>
+        <param name="port">$(arg vesc_left_port)</param>
+        <param name="vesc_id">100</param>
+      </hardware>
+      <joint name="back_left_wheel_joint">
+        <command_interface name="velocity">
+          <param name="min">-100</param>
+          <param name="max">100</param>
+        </command_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </ros2_control>
+
+    <ros2_control name="VescRightHardwareInterface" type="system">
+      <hardware>
+        <plugin>vesc_driver/VescHardwareInterface</plugin>
+        <param name="port">$(arg vesc_right_port)</param>
+        <param name="vesc_id">200</param>
+      </hardware>
+      <joint name="back_right_wheel_joint">
+        <command_interface name="velocity">
+          <param name="min">-100</param>
+          <param name="max">100</param>
+        </command_interface>
+        <state_interface name="velocity"/>
+      </joint>
+    </ros2_control>
+  </xacro:if>
+
+  <!-- ============================================================
+       ZED X CAMERA (conditional)
+
+       Zed X dimensions: 164mm x 32mm x 37mm (0.164 x 0.032 x 0.037m)
+       Weight: 240g (0.24 kg)
+       Mounted on front cross-member, forward-facing.
+       ============================================================ -->
+  <xacro:if value="$(arg use_camera)">
+
+    <!-- Camera mount bracket — sits on top of front cross-member, centered -->
+    <link name="camera_mount_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.1"/>
+        <inertia ixx="0.0001" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0001"/>
+      </inertial>
+      <visual>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.04 0.04 0.02"/></geometry>
+        <material name="steel_gray"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.04 0.04 0.02"/></geometry>
+      </collision>
+    </link>
+
+    <joint name="camera_mount_joint" type="fixed">
+      <parent link="main_frame"/>
+      <child link="camera_mount_link"/>
+      <!-- Top of front cross-member: X=cross_x, Z=half_tube + half bracket height -->
+      <origin xyz="${cross_x} 0 ${half_tube + 0.01}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Zed X camera body -->
+    <link name="zed_camera_link">
+      <inertial>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <mass value="0.24"/>
+        <inertia ixx="0.0002" ixy="0.0" ixz="0.0" iyy="0.0001" iyz="0.0" izz="0.0002"/>
+      </inertial>
+      <visual>
+        <!-- Camera body: 164mm long (Y, stereo baseline), 37mm deep (X, forward), 32mm tall (Z) -->
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.037 0.164 0.032"/></geometry>
+        <material name="camera_dark_gray"/>
+      </visual>
+      <collision>
+        <origin xyz="0 0 0" rpy="0 0 0"/>
+        <geometry><box size="0.037 0.164 0.032"/></geometry>
+      </collision>
+    </link>
+
+    <joint name="zed_camera_joint" type="fixed">
+      <parent link="camera_mount_link"/>
+      <child link="zed_camera_link"/>
+      <!-- Camera sits on top of mount bracket, lens facing forward (+X) -->
+      <!-- Half bracket height (0.01) + half camera height (0.016) = 0.026 above mount origin -->
+      <origin xyz="0 0 ${0.01 + 0.016}" rpy="0 0 0"/>
+    </joint>
+
+    <!-- Optical frame — follows REP-103 optical convention:
+         Z forward, X right, Y down (rotated from robot frame) -->
+    <link name="zed_camera_optical_frame"/>
+
+    <joint name="zed_camera_optical_joint" type="fixed">
+      <parent link="zed_camera_link"/>
+      <child link="zed_camera_optical_frame"/>
+      <origin xyz="0 0 0" rpy="${-pi/2} 0 ${-pi/2}"/>
+    </joint>
+
+    <!-- Zed X built-in IMU — offset from camera center per datasheet
+         Approximate: slightly behind and below the left lens -->
+    <link name="zed_imu_link"/>
+
+    <joint name="zed_imu_joint" type="fixed">
+      <parent link="zed_camera_link"/>
+      <child link="zed_imu_link"/>
+      <!-- Approximate IMU position relative to camera center -->
+      <origin xyz="-0.002 0.023 -0.002" rpy="0 0 0"/>
+    </joint>
+
+  </xacro:if>
+
+  <!-- ============================================================
+       GAZEBO SIMULATION (conditional)
+
+       Adds physics properties, diff_drive plugin, and simulated
+       depth camera when use_sim=true. Uses Gazebo Harmonic (gz-sim)
+       with the ros_gz bridge for ROS 2 topic integration.
+       ============================================================ -->
+  <xacro:if value="$(arg use_sim)">
+
+    <!-- Gazebo material colors (Gazebo ignores URDF <material> tags) -->
+    <gazebo reference="main_frame">
+      <visual>
+        <material>
+          <ambient>0.6 0.6 0.6 1.0</ambient>
+          <diffuse>0.6 0.6 0.6 1.0</diffuse>
+        </material>
+      </visual>
+    </gazebo>
+
+    <gazebo reference="front_rocker_link">
+      <visual>
+        <material>
+          <ambient>0.2 0.4 0.8 1.0</ambient>
+          <diffuse>0.2 0.4 0.8 1.0</diffuse>
+        </material>
+      </visual>
+    </gazebo>
+
+    <!-- Wheel friction and colors -->
+    <xacro:macro name="wheel_gazebo" params="name">
+      <gazebo reference="${name}_link">
+        <visual>
+          <material>
+            <ambient>0.1 0.1 0.1 1.0</ambient>
+            <diffuse>0.1 0.1 0.1 1.0</diffuse>
+          </material>
+        </visual>
+        <collision>
+          <surface>
+            <friction>
+              <ode>
+                <mu>1.0</mu>
+                <mu2>0.5</mu2>
+              </ode>
+            </friction>
+          </surface>
+        </collision>
+      </gazebo>
+    </xacro:macro>
+
+    <xacro:wheel_gazebo name="back_left_wheel"/>
+    <xacro:wheel_gazebo name="back_right_wheel"/>
+    <xacro:wheel_gazebo name="front_left_wheel"/>
+    <xacro:wheel_gazebo name="front_right_wheel"/>
+
+    <!-- Differential drive plugin (Gazebo Harmonic) -->
+    <gazebo>
+      <plugin filename="gz-sim-diff-drive-system" name="gz::sim::systems::DiffDrive">
+        <left_joint>back_left_wheel_joint</left_joint>
+        <right_joint>back_right_wheel_joint</right_joint>
+        <wheel_separation>${0.7985}</wheel_separation>
+        <wheel_radius>${wheel_radius}</wheel_radius>
+        <max_linear_acceleration>1.5</max_linear_acceleration>
+        <max_angular_acceleration>2.0</max_angular_acceleration>
+        <odom_topic>odom</odom_topic>
+        <tf_topic>tf</tf_topic>
+        <frame_id>odom</frame_id>
+        <child_frame_id>base_link</child_frame_id>
+        <odom_publish_frequency>50</odom_publish_frequency>
+      </plugin>
+    </gazebo>
+
+    <!-- Joint state publisher plugin — publishes wheel joint positions/velocities -->
+    <gazebo>
+      <plugin filename="gz-sim-joint-state-publisher-system" name="gz::sim::systems::JointStatePublisher">
+        <joint_name>back_left_wheel_joint</joint_name>
+        <joint_name>back_right_wheel_joint</joint_name>
+        <joint_name>front_left_wheel_joint</joint_name>
+        <joint_name>front_right_wheel_joint</joint_name>
+        <joint_name>front_rocker_joint</joint_name>
+        <topic>joint_states</topic>
+        <update_rate>50</update_rate>
+      </plugin>
+    </gazebo>
+
+    <!-- Simulated depth camera (matches Zed X left camera specs)
+         Only included if camera links exist (use_camera=true) -->
+    <xacro:if value="$(arg use_camera)">
+      <gazebo reference="zed_camera_link">
+        <sensor name="zed_depth_camera" type="depth_camera">
+          <always_on>true</always_on>
+          <update_rate>15</update_rate>
+          <camera>
+            <horizontal_fov>1.8326</horizontal_fov>  <!-- 105° Zed X HFOV -->
+            <image>
+              <width>1280</width>
+              <height>720</height>
+              <format>R_FLOAT32</format>
+            </image>
+            <clip>
+              <near>0.3</near>
+              <far>15.0</far>
+            </clip>
+          </camera>
+          <topic>depth_camera</topic>
+          <gz_frame_id>zed_camera_optical_frame</gz_frame_id>
+        </sensor>
+
+        <sensor name="zed_rgb_camera" type="camera">
+          <always_on>true</always_on>
+          <update_rate>15</update_rate>
+          <camera>
+            <horizontal_fov>1.8326</horizontal_fov>
+            <image>
+              <width>1280</width>
+              <height>720</height>
+              <format>RGB_INT8</format>
+            </image>
+            <clip>
+              <near>0.1</near>
+              <far>100.0</far>
+            </clip>
+          </camera>
+          <topic>rgb_camera</topic>
+          <gz_frame_id>zed_camera_optical_frame</gz_frame_id>
+        </sensor>
+      </gazebo>
+
+      <gazebo reference="zed_imu_link">
+        <sensor name="zed_imu" type="imu">
+          <always_on>true</always_on>
+          <update_rate>200</update_rate>
+          <topic>imu</topic>
+          <gz_frame_id>zed_imu_link</gz_frame_id>
+        </sensor>
+      </gazebo>
+    </xacro:if>
+
+  </xacro:if>
+
+</robot>
